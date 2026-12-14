@@ -1,70 +1,68 @@
 ---
 name: actant-check
-description: Actant verification subskill. Use when the user explicitly invokes $actant-check to verify an implementation or artifact target, collect direct evidence, and produce a pass, revise, or fail result; defaults to chat-only explicit-session unless --run or durable .actant recording is requested.
+description: "Cross-vendor evidence gate before claiming completion. Spawns an independent judge from another model vendor to break the diff; every finding must survive a runnable reproduction."
 ---
 
 # Actant Check
 
-Default to `explicit-session`: verify the target in chat and do not write `.actant` unless explicit run intent is present.
+Verify an implementation or artifact target with fresh runnable evidence and an independent cross-vendor judge.
 
-## Verification Terms
-
-- `Verification Policy`: workflow-level rule that strong completion claims require fresh evidence, or an explicit unverified/blocked label.
-- `Verification Strategy`: required planning-stage primary evidence path; exactly one family controls the first-pass evidence model.
-- `Execution Style`: optional sub-strategy explaining how the chosen strategy is carried out; it is never a gate field unless later given validator-friendly semantics.
+**Hard invariant:** The model that implemented the change **never self-certifies `pass`** when a second vendor is available.
 
 ## Preconditions
 
-Require an implementation or artifact target. If no target exists, block and ask for the target or recommend `$actant-codeflow`.
+Require a concrete diff, changed files, or artifact target. If none exists, stop and recommend `actant-codeflow`.
 
-## Verification
+## 1. Collect Fresh Direct Evidence & Scan for Silent Fallbacks
 
-Prefer direct evidence:
+Run and capture fresh outputs (never cite stale runs from earlier turns):
+1. Target verification commands from `Minimum Evidence For Done` (tests, CLI runs, evals, metrics).
+2. Deterministic fallback & scope scan on the changed surface:
+   ```bash
+   python3 scripts/fallback_scan.py --git-diff --diff-only --format md
+   ```
+3. **ML repository extension (optional):** When auditing PyTorch, HuggingFace, training, or benchmark code, run Actant Lab's [`ml-pitfall-audit`](https://github.com/actant0706/ml-pitfall-audit) skills/scanner as an additional evidence input.
 
-- tests
-- static validation
-- CLI runs
-- artifact inspection
-- focused evals, metrics, tiny runs, or tensor/config/dataset/checkpoint evidence for AI/ML work
+## 2. Dispatch Cross-Vendor Judge
 
-For persisted runs, verify the active task against its task acceptance criteria, evidence expectations, declared `Verification Strategy`, minimum evidence for done, declared spec refs, and `check-context.jsonl`. Compare the result against the architecture invariants, the active task boundary, the no-auto-chain rule, and the strength of the actual claim being made.
+Read `check judge` from the Actant model sheet (`~/.cursor/rules/actant-models.mdc`, `~/.claude/rules/actant-models.md`, or `~/.agents/actant-models.md`).
+- Select the **first real model slug from a vendor different from the executor/parent model** (e.g. if Claude implemented, pick Gemini or OpenAI; `inherit-parent` never qualifies as cross-vendor).
+- If no second vendor is available, spawn a fresh read-only subagent with zero implementation history and explicitly mark `Single-vendor fallback (reduced independence)`.
 
-Read `fallback-audit.json` during check. Treat `clear` as "no known risky fallback patterns found in the scanned surface," not proof that no fallback exists. Treat `findings` as acceptable only when each finding is either repaired or covered by a declared run-local fallback with reason, exact scope, user-visible behavior, and test/check/evidence support.
+Give the judge an isolated `git worktree` (with uncommitted changes copied in) and this brief:
 
-Use Actant's own testing and verification discipline before claiming pass, fix, or completion.
+> You are an independent verifier. Try to break this change against the stated intent and `Minimum Evidence For Done`. Specifically hunt for:
+> 1. **Silent failures / fallbacks:** swallowed exceptions, silent downgrades, ignored return values, or unlogged compatibility shims.
+> 2. **Evidence gaps:** claims not actually exercised by the tests/commands that were run, or tests that mock away the real bug.
+> 3. **Behavioral regressions:** edge cases or contract violations that break the stated intent.
+>
+> **Hard rule:** Prove every finding with a real run against the code (failing test, minimal repro script, or command output showing wrong behavior). Report title, exact command, observed output, and expected output. Omit anything you did not run (no style, naming, or speculative advice). `No verified findings` is a valid result.
 
-Treat `Execution Style` as explanatory detail only. It may help interpret the implementation path, but it is not a gate field and it does not replace the declared `Verification Strategy`.
+## 3. Rerun and Filter Findings (Parent Agent)
 
-Return one result:
+For every finding returned by the judge:
+1. Rerun the exact reproduction command against the real tree.
+2. Keep the finding only when the failure reproduces and violates the stated intent.
+3. Drop unverified or non-reproducing claims and list them under `Dropped`.
 
-- `pass`
-- `revise`
-- `fail`
+## 4. Verdict Output
 
-If validation cannot be run, state the reason. Do not claim completion without fresh evidence or a clear validation-not-run reason.
-
-When run intent is explicit, write `check-report.md` with a fixed section such as:
+Return exactly one result: `pass`, `revise`, or `fail`. If direct validation could not run, never output `pass` — state `Validation Not Run Reason`.
 
 ```text
-Strategy Followed: yes | no
-Evidence Sufficient For Claim: yes | no
+Reviewed by: <judge model> (<cross-vendor | single-vendor-fallback>)
+Verdict: <pass | revise | fail>
+Fallback Scan: <CLEAR | N findings>
+Evidence Sufficient For Claim: <yes | no>
+
+Verified Findings:
+- <title> — Command: `<cmd>` | Observed: <output> | Expected: <output>
+
 Remaining Unverified:
-- ...
+- <explicit gap or "None">
+
+Dropped:
+- <N> dropped (<reason>)
 ```
 
-`Strategy Followed` answers whether implementation respected the declared `Verification Strategy`. `Evidence Sufficient For Claim` answers whether the collected evidence supports the actual completion claim being made under the `Verification Policy`.
-
-If `request_user_input` is available in Default mode after check finishes, ask whether to run exactly one recommended next explicit action, usually `$actant-evolution` or `$actant-evolution --run`. If the user accepts, run only that action after checking its preconditions; otherwise stop.
-
-## Persisted Run Mode
-
-When run intent is explicit, write `check-report.md` and update `gate.json.check`:
-
-- `result`: `pass`, `revise`, or `fail`
-- `has_direct_evidence`: true when direct evidence was collected
-- `evidence_refs`: direct refs for the evidence supporting `has_direct_evidence`
-- `strategy_followed`: true when the implementation respected the declared verification strategy
-- `evidence_sufficient_for_claim`: true when the evidence supports the actual claim being made
-- `validation_not_run_reason`: non-empty when direct evidence is unavailable
-
-Recommend `$actant-evolution --run` as the next explicit action. Do not invoke it automatically.
+Recommend at most one next explicit action (`actant-ledger` for handoff/memory if `pass`, or targeted fix in `actant-codeflow` if `revise`/`fail`). Do not auto-chain.

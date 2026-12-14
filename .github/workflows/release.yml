@@ -1,0 +1,33 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract release notes
+        id: notes
+        shell: python3 {0}
+        run: |
+          import os, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          pattern = rf"^## \[{re.escape(tag)}\].*?(?=^## \[|\Z)"
+          m = re.search(pattern, text, flags=re.M | re.S)
+          body = m.group(0).strip() if m else f"Release {tag}"
+          with open("RELEASE_NOTES.md", "w", encoding="utf-8") as fh:
+              fh.write(body + "\n")
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: RELEASE_NOTES.md

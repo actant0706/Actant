@@ -1,68 +1,60 @@
 ---
 name: actant-battle
-description: Actant battle-review subskill. Use when the user explicitly invokes $actant-battle to challenge an Actant plan, identify blockers, and produce a proceed, revise-and-proceed, or block verdict; defaults to chat-only explicit-session unless --run or durable .actant recording is requested.
+description: "Cross-model empirical adversarial review for a plan, design, or diff before implementation. Spawns parallel adversaries; only findings proven by a real probe or command survive."
 ---
 
 # Actant Battle
 
-Default to `explicit-session`: review the plan in chat and do not write `.actant` unless explicit run intent is present.
-
-## Verification Terms
-
-- `Verification Policy`: workflow-level rule that strong completion claims require fresh evidence, or an explicit unverified/blocked label.
-- `Verification Strategy`: required planning-stage primary evidence path; exactly one family controls the first-pass evidence model.
-- `Execution Style`: optional sub-strategy explaining how the chosen strategy is carried out; it is never a gate field unless later given validator-friendly semantics.
+Adversaries try to break a plan, design, or proposed change **before** implementation locks in the wrong shape. A finding survives only when grounded in real repo inspection or a runnable probe. Do not apply fixes.
 
 ## Preconditions
 
-Require a plan in the prompt/session or a persisted run plan. If no plan is available, block and recommend `$actant-planning`.
+Require a plan, design, or target diff in the conversation or workspace. If none exists, stop and recommend `actant-plan`.
 
-## Review
+## 1. Frame the Intent
 
-Challenge:
+Restate the objective, allowed scope, and `Minimum Evidence For Done` in 2–4 plain sentences. If the intent is ambiguous, clarify with the user before fanning out.
 
-- objective falsifiability
-- baseline sufficiency
-- ownership and boundary clarity
-- evidence plan
-- verification strategy presence and family choice
-- whether the chosen verification strategy matches task risk and task shape
-- whether minimum evidence for done is concrete and falsifiable
-- memory scope and promotion risk
-- no-fallback and no-auto-chain constraints
-- likely failure modes
-- missing contract or declared spec context
-- active task size, dependency order, and acceptance concreteness
-- glossary drift and unclear output expectations
+## 2. Fan Out to Cross-Model Adversaries
 
-Use Actant's own battle-review discipline to stress-test the plan before implementation.
+Read `battle reviewers` from the Actant model sheet (`~/.cursor/rules/actant-models.mdc`, `~/.claude/rules/actant-models.md`, or `~/.agents/actant-models.md`). If no sheet exists, use 2 distinct vendor models available in your harness; if only one vendor exists, run 2 independent subagents and mark `Single-vendor fallback (reduced independence)`.
 
-If the user explicitly asks for deeper questioning, use one-question-at-a-time interrogation before finalizing the verdict. If the user asks for questioning with doc capture, use that as an external helper mode and keep Actant gate state separate.
+- For a **code/diff target**, give each adversary its own isolated `git worktree` (copying uncommitted changes into it) so probes never pollute the main working tree.
+- For a **plan/design target**, spawn each adversary as a read-only subagent with workspace access.
 
-Return one verdict:
+Spawn all adversaries in parallel with this brief:
 
-- `proceed`
-- `revise-and-proceed`
-- `block`
+> Break this plan/change before we invest in it. Focus on:
+> 1. Unfalsifiable objectives or weak/missing baselines.
+> 2. Hidden silent-fallback or swallowed-error risks.
+> 3. Wrong assumptions about the current codebase, interfaces, or data shapes.
+> 4. Whether `Minimum Evidence For Done` actually proves the claim or leaves a loophole.
+>
+> **Hard rule:** Every claim about existing code or behavior MUST be backed by a command you actually ran (e.g. `rg`, a probe script, or test output) with exact `file:line` and printed output. Leave out anything you did not run or verify. Do not comment on style, naming, or speculative future-only risks. `No blockers` is a valid result.
 
-For `revise-and-proceed`, also output:
+## 3. Verify and Filter (Parent Agent)
 
-- required plan updates
-- required task changes
-- required verification-strategy changes
-- required evidence-plan changes
-- whether another battle pass is required
+Do not trust adversary claims blindly. For every reported blocker:
+1. Rerun its exact probe/command (or inspect the cited `file:line`).
+2. Keep the finding only if the evidence holds and materially threatens the stated intent.
+3. Drop unverified, style-only, or out-of-scope claims; merge duplicates that share a root cause.
 
-Recommend exactly one next explicit action. Do not call `$actant-codeflow` automatically.
+## 4. Output Verdict
 
-If `request_user_input` is available in Default mode and the verdict is not `block`, ask whether to run exactly one recommended next explicit action. For `proceed`, this is usually `$actant-codeflow` or `$actant-codeflow --run`; for `revise-and-proceed`, it is the required planning update. If the user accepts, run only that action after checking its preconditions; otherwise stop.
+Return exactly one verdict: `proceed`, `revise-and-proceed`, or `block`.
 
-## Persisted Run Mode
+```text
+Reviewed by: <comma-separated adversary models>
+Verdict: <proceed | revise-and-proceed | block>
 
-When run intent is explicit, write `battle.md`, set `gate.json.battle.verdict`, and add `gate.json.battle.evidence_refs` pointing to the verdict section or review evidence. The evidence ref is for the high-impact verdict claim only; do not turn every battle note into a required citation.
+Verified Blockers:
+- [<model(s)>] <title> — Command: `<cmd>` | Observed: <output> | Impact: <why it breaks intent>
 
-- `proceed`: set `requires_plan_update` to false and recommend `$actant-codeflow --run`.
-- `revise-and-proceed`: set `requires_plan_update` to true and keep `plan_update_applied` false until `$actant-planning --run` incorporates the battle delta into `proposal.md`, `tasks.md`, `plan.md`, or `requirements-delta.md`, including any required verification-strategy or minimum-evidence changes.
-- `block`: return to planning.
+Required Plan Delta (if revise-and-proceed):
+- <concrete change to plan, slices, or Minimum Evidence>
 
-Do not recommend `$actant-codeflow --run` while a required plan update is unapplied.
+Dropped:
+- <model>: <N> dropped (<brief reason: unverified / style / out-of-scope>)
+```
+
+Recommend at most one next explicit action (`actant-codeflow` for `proceed`, plan revision for `revise-and-proceed`/`block`). Do not auto-chain.
