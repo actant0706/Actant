@@ -31,8 +31,6 @@ Coding agents rarely fail loudly. In long-horizon engineering and research tasks
 | **Signal-to-Noise** | Style nitpicks & speculative advice | Long prose critiques | Gate-file bookkeeping | **Probe-or-drop rule: every finding must survive a rerun; unverified claims go to `Dropped`** |
 | **Setup Friction** | Low | Low (Markdown skills) | High (OS-specific CLI + init) | **1 minute: pure Markdown skills, any skill works standalone, Windows/macOS/Linux** |
 
-> **Complementary to ARIS:** ARIS optimizes for letting agents run autonomously; Actant optimizes for keeping high-stakes engineering and research honest — before coding, mid-flight, and before handoff.
-
 ---
 
 ## The 6 Standalone Skills
