@@ -3,6 +3,7 @@
     <img src="logo.png" alt="Actant logo" width="200">
 </div>
 
+> **Related lightweight skills:** The fallback-audit and fresh-evidence verification principles from Actant have been distilled into a standalone, zero-CLI skill package for ML repositories: [**`actant0706/ml-pitfall-audit`**](https://github.com/actant0706/ml-pitfall-audit).
 
 Actant is a research-driven, human-gated harness for AI engineering workflows. It turns open-ended agent work into explicit stages for planning, adversarial review, scoped implementation, verification, and repo-local memory decisions. It is not another automatic agent loop. Actant's main job is to keep intent, evidence, and long-term learning visible so humans can approve the important turns before the system writes code, claims success, or promotes memory.
 
